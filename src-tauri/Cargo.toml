@@ -1,0 +1,36 @@
+[package]
+name = "powerwatch"
+version = "1.0.0"
+edition = "2021"
+description = "Offline Windows hardware and power monitoring"
+authors = ["B D Chandan Behera"]
+
+[lib]
+name = "powerwatch_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+sysinfo = "0.33"
+libloading = "0.8"
+tokio = { version = "1", features = ["time", "sync"] }
+time = "0.3"
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_System_Power", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Registry", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_JobObjects"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
