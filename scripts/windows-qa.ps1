@@ -29,9 +29,16 @@ function Get-PowerWatchTree([int]$RootId) {
   }
 }
 function Get-DatabaseBytes([string]$Directory) {
-  $sum = (Get-ChildItem -LiteralPath $Directory -File -Filter 'powerwatch.db*' -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-  if ($null -eq $sum) { return 0 }
-  return [long]$sum
+  $sum = 0L
+  foreach ($name in @('powerwatch.db', 'powerwatch.db-wal', 'powerwatch.db-shm')) {
+    $path = Join-Path $Directory $name
+    try {
+      $file = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+        ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+      try { $sum += $file.Length } finally { $file.Dispose() }
+    } catch [System.IO.FileNotFoundException] {} catch [System.IO.DirectoryNotFoundException] {}
+  }
+  return $sum
 }
 function Save-PowerWatchWindow([System.Diagnostics.Process]$Process, [string]$Path) {
   Add-Type -AssemblyName System.Drawing
@@ -41,7 +48,10 @@ using System;
 using System.Runtime.InteropServices;
 public static class PowerWatchCapture {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -55,14 +65,16 @@ public static class PowerWatchCapture {
   Start-Sleep -Milliseconds 700
   if ([PowerWatchCapture]::GetForegroundWindow() -ne $handle) { throw 'PowerWatch could not be brought to the foreground. Screenshot skipped.' }
   $rect = New-Object PowerWatchCapture+RECT
-  if (![PowerWatchCapture]::GetWindowRect($handle, [ref]$rect)) { throw 'Unable to locate PowerWatch window.' }
+  if (![PowerWatchCapture]::GetClientRect($handle, [ref]$rect)) { throw 'Unable to locate PowerWatch window.' }
+  $origin = New-Object PowerWatchCapture+POINT
+  if (![PowerWatchCapture]::ClientToScreen($handle, [ref]$origin)) { throw 'Unable to locate PowerWatch client area.' }
   $width = $rect.Right - $rect.Left
   $height = $rect.Bottom - $rect.Top
   if ($width -lt 300 -or $height -lt 200) { throw 'Invalid PowerWatch window bounds.' }
   $bitmap = [System.Drawing.Bitmap]::new($width, $height)
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   try {
-    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    $graphics.CopyFromScreen($origin.X, $origin.Y, 0, 0, $bitmap.Size)
     $parent = Split-Path -Parent $Path
     if ($parent) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -120,7 +132,7 @@ function Measure-PowerWatch([bool]$Paused, [string]$Directory, [string]$ImagePat
     $startup = $watch.Elapsed.TotalSeconds
     Start-Sleep -Seconds 8
     $navigation = @()
-    if ($VerifyUi -and !$Paused) { $navigation = @(Test-PowerWatchNavigation $process) }
+    if ($VerifyUi -and !$Paused) { $navigation = @(Test-PowerWatchNavigation $process); Start-Sleep -Seconds 5 }
     if ($ImagePath) { Save-PowerWatchWindow $process $ImagePath }
     $before = @(Get-PowerWatchTree $process.Id)
     $dbBefore = Get-DatabaseBytes $Directory
@@ -131,17 +143,30 @@ function Measure-PowerWatch([bool]$Paused, [string]$Directory, [string]$ImagePat
     $initial = @{}
     foreach ($p in $before) { $initial[$p.Key] = $p.Cpu }
     $cpu = 0.0
-    foreach ($p in $after) { if ($initial.ContainsKey($p.Key)) { $cpu += [math]::Max(0, $p.Cpu - $initial[$p.Key]) } }
-    $rootMemory = ($after | Where-Object Root | Measure-Object Memory -Sum).Sum
-    $treeMemory = ($after | Measure-Object Memory -Sum).Sum
+    $matched = 0
+    foreach ($p in $after) {
+      if ($initial.ContainsKey($p.Key)) {
+        $matched++
+        $cpu += [math]::Max(0.0, [double]$p.Cpu - [double]$initial[$p.Key])
+      }
+    }
+    if ($matched -eq 0) { throw 'No matching processes were found across the measurement interval.' }
+    $dbAfter = Get-DatabaseBytes $Directory
+    $rootMemory = ($after | Where-Object { $_.Root } | ForEach-Object { $_.Memory } | Measure-Object -Sum).Sum
+    $treeMemory = ($after | ForEach-Object { $_.Memory } | Measure-Object -Sum).Sum
     return @{
       Mode = $(if ($Paused) { 'paused' } else { 'active' })
       StartupSeconds = [math]::Round($startup, 2)
       SampleSeconds = [math]::Round($timer.Elapsed.TotalSeconds, 2)
       CpuPercentOfMachine = [math]::Round(100 * $cpu / $timer.Elapsed.TotalSeconds / [Environment]::ProcessorCount, 3)
+      CpuSeconds = [math]::Round($cpu, 3)
+      MatchedProcesses = $matched
+      LogicalProcessors = [Environment]::ProcessorCount
       NativeWorkingSetMiB = [math]::Round($rootMemory / 1MB, 1)
       ProcessTreeWorkingSetMiB = [math]::Round($treeMemory / 1MB, 1)
-      DatabaseGrowthBytes = (Get-DatabaseBytes $Directory) - $dbBefore
+      DatabaseBeforeBytes = $dbBefore
+      DatabaseAfterBytes = $dbAfter
+      DatabaseGrowthBytes = $dbAfter - $dbBefore
       Navigation = $navigation
     }
   } finally {

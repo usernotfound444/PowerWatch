@@ -4,6 +4,8 @@ Understand your hardware. Control your power.
 
 PowerWatch is an offline-first Windows 11 x64 desktop monitor by B D Chandan Behera. It records local hardware readings, explains available measurements, and offers evidence-based suggestions. It is free and requires no account.
 
+![PowerWatch live system overview on Windows 11](docs/screenshots/overview.png)
+
 ## Install
 
 Download the Windows x64 setup executable and SHA256SUMS.txt from the [GitHub releases page](https://github.com/usernotfound444/PowerWatch/releases). Verify the checksum in PowerShell with `Get-FileHash -Algorithm SHA256 .\PowerWatch_1.0.0_x64-setup.exe`. Run the installer for the current user. Windows may display SmartScreen for an unsigned installer.
@@ -22,7 +24,6 @@ Install Node.js, Rust stable with the Windows MSVC target, Visual Studio C++ Bui
 
 ```powershell
 npm ci
-npm run dev
 npm run tauri -- dev
 ```
 
