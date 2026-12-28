@@ -210,6 +210,7 @@ pub fn start(app: AppHandle, shared: Arc<Shared>) {
         let mut gpu_at = None;
         let mut process_gpu = HashMap::<(u32, u64), f64>::new();
         let mut previous: Option<Snapshot> = None;
+        let mut saved_inventory_at = None;
         let mut rates = VecDeque::<(i64, f64, f32, Option<f64>, Option<String>)>::new();
         let mut observations = VecDeque::<engine::Observation>::new();
         let mut last_cpu = windows::cpu_times();
@@ -667,8 +668,11 @@ pub fn start(app: AppHandle, shared: Arc<Shared>) {
                                 .show();
                         }
                     }
-                    if previous.is_none() || last_inventory.elapsed() < Duration::from_secs(10) {
-                        let _ = db.save_inventory(&snap.inventory);
+                    if (previous.is_none()
+                        || snap.inventory.brightness_sample_at != saved_inventory_at)
+                        && db.save_inventory(&snap.inventory).is_ok()
+                    {
+                        saved_inventory_at = snap.inventory.brightness_sample_at;
                     }
                     if last_prune.elapsed() >= Duration::from_secs(900) {
                         let _ = db.prune(&cfg);

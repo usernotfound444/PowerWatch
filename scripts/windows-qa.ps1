@@ -84,10 +84,21 @@ function Test-PowerWatchNavigation([System.Diagnostics.Process]$Process) {
     $button = $rootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
     $pattern = $null
     $ok = $false
+    $notification = $false
     if ($button -and $button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
       try { $pattern.Invoke(); $ok = $true; Start-Sleep -Milliseconds 250 } catch {}
     }
-    $checks += @{ Page = $name; Invoked = $ok }
+    if ($name -eq 'Alerts' -and $ok) {
+      $testName = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Test notification')
+      $test = $rootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.AndCondition]::new($buttonType, $testName))
+      $testPattern = $null
+      if ($test -and $test.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$testPattern)) {
+        try { $testPattern.Invoke(); $notification = $true } catch {}
+      }
+    }
+    $checks += @{ Page = $name; Invoked = $ok; NotificationRequested = $notification }
   }
   return $checks
 }
